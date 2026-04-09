@@ -36,6 +36,7 @@ const certSearch = document.getElementById('cert-search');
 let allRequests = [];
 let allCertificates = [];
 let currentTab = 'requests';
+let autoRefreshInterval = null;
 
 // Session Management
 function saveSession() {
@@ -50,12 +51,28 @@ function isSessionActive() {
     return localStorage.getItem('embeddify_admin_logged_in') === 'true';
 }
 
+// Auto-refresh Management
+function startAutoRefresh() {
+    // Refresh data every 30 seconds
+    autoRefreshInterval = setInterval(() => {
+        loadData();
+    }, 30000); // 30 seconds
+}
+
+function stopAutoRefresh() {
+    if (autoRefreshInterval) {
+        clearInterval(autoRefreshInterval);
+        autoRefreshInterval = null;
+    }
+}
+
 // Check if user is already logged in on page load
 window.addEventListener('load', () => {
     if (isSessionActive()) {
         loginScreen.classList.add('hidden');
         dashboard.classList.remove('hidden');
         loadData();
+        startAutoRefresh();
     }
 });
 
@@ -75,11 +92,17 @@ loginForm.addEventListener('submit', (e) => {
 });
 
 document.getElementById('logout-btn').addEventListener('click', () => {
+    stopAutoRefresh();
     clearSession();
     loginScreen.classList.remove('hidden');
     dashboard.classList.add('hidden');
     document.getElementById('admin-password').value = '';
     loginError.classList.add('hidden');
+});
+
+// Manual Refresh Button
+document.getElementById('refresh-btn').addEventListener('click', () => {
+    loadData();
 });
 
 // Tab Management
@@ -107,8 +130,19 @@ function switchTab(tab) {
 
 // Data Fetching
 async function loadData() {
+    const refreshBtn = document.getElementById('refresh-btn');
+    if (refreshBtn) {
+        refreshBtn.disabled = true;
+        refreshBtn.innerHTML = '<i class="fas fa-spinner fa-spin"></i>';
+    }
+    
     await Promise.all([fetchRequests(), fetchCertificates()]);
     updateStats();
+    
+    if (refreshBtn) {
+        refreshBtn.disabled = false;
+        refreshBtn.innerHTML = '<i class="fas fa-redo"></i>';
+    }
 }
 
 async function fetchRequests() {
