@@ -1,5 +1,6 @@
 import { initializeApp } from "https://www.gstatic.com/firebasejs/10.7.1/firebase-app.js";
 import { getFirestore, collection, getDocs, doc, setDoc, updateDoc, deleteDoc, query, orderBy, serverTimestamp, getDoc } from "https://www.gstatic.com/firebasejs/10.7.1/firebase-firestore.js";
+import { getAuth, onAuthStateChanged, signInWithEmailAndPassword, signOut } from "https://www.gstatic.com/firebasejs/10.7.1/firebase-auth.js";
 
 // Firebase Configuration
 const firebaseConfig = {
@@ -13,8 +14,7 @@ const firebaseConfig = {
 
 const app = initializeApp(firebaseConfig);
 const db = getFirestore(app);
-
-const ADMIN_PASSWORD = "1234567890abc"; // Hardcoded password
+const auth = getAuth(app);
 
 // UI Elements
 const loginScreen = document.getElementById('login-screen');
@@ -38,21 +38,10 @@ let allCertificates = [];
 let currentTab = 'requests';
 let autoRefreshInterval = null;
 
-// Session Management
-function saveSession() {
-    localStorage.setItem('embeddify_admin_logged_in', 'true');
-}
-
-function clearSession() {
-    localStorage.removeItem('embeddify_admin_logged_in');
-}
-
-function isSessionActive() {
-    return localStorage.getItem('embeddify_admin_logged_in') === 'true';
-}
-
 // Auto-refresh Management
 function startAutoRefresh() {
+    if (autoRefreshInterval) return;
+
     // Refresh data every 30 seconds
     autoRefreshInterval = setInterval(() => {
         loadData();
@@ -66,36 +55,46 @@ function stopAutoRefresh() {
     }
 }
 
-// Check if user is already logged in on page load
-window.addEventListener('load', () => {
-    if (isSessionActive()) {
+// Check Firebase Auth state on page load and after login/logout
+onAuthStateChanged(auth, (user) => {
+    if (user) {
         loginScreen.classList.add('hidden');
         dashboard.classList.remove('hidden');
         loadData();
         startAutoRefresh();
+    } else {
+        stopAutoRefresh();
+        loginScreen.classList.remove('hidden');
+        dashboard.classList.add('hidden');
     }
 });
 
 // Authentication
-loginForm.addEventListener('submit', (e) => {
+loginForm.addEventListener('submit', async (e) => {
     e.preventDefault();
-    const pass = document.getElementById('admin-password').value;
-    if (pass === ADMIN_PASSWORD) {
-        saveSession();
-        loginScreen.classList.add('hidden');
-        dashboard.classList.remove('hidden');
-        loadData();
+
+    const email = document.getElementById('admin-email').value.trim();
+    const password = document.getElementById('admin-password').value;
+    const submitBtn = loginForm.querySelector('button[type="submit"]');
+
+    submitBtn.disabled = true;
+    submitBtn.textContent = 'Signing in...';
+
+    try {
+        await signInWithEmailAndPassword(auth, email, password);
         loginError.classList.add('hidden');
-    } else {
+    } catch (err) {
+        loginError.textContent = "Login failed. Check the Firebase Auth email/password and make sure this user's UID is in your Firestore rules.";
         loginError.classList.remove('hidden');
+    } finally {
+        submitBtn.disabled = false;
+        submitBtn.textContent = 'Unlock Dashboard';
     }
 });
 
-document.getElementById('logout-btn').addEventListener('click', () => {
-    stopAutoRefresh();
-    clearSession();
-    loginScreen.classList.remove('hidden');
-    dashboard.classList.add('hidden');
+document.getElementById('logout-btn').addEventListener('click', async () => {
+    await signOut(auth);
+    document.getElementById('admin-email').value = '';
     document.getElementById('admin-password').value = '';
     loginError.classList.add('hidden');
 });
@@ -136,8 +135,12 @@ async function loadData() {
         refreshBtn.innerHTML = '<i class="fas fa-spinner fa-spin"></i>';
     }
     
-    await Promise.all([fetchRequests(), fetchCertificates()]);
-    updateStats();
+    try {
+        await Promise.all([fetchRequests(), fetchCertificates()]);
+        updateStats();
+    } catch (err) {
+        alert("Error loading data: " + err.message);
+    }
     
     if (refreshBtn) {
         refreshBtn.disabled = false;
